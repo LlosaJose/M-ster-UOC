@@ -1,0 +1,361 @@
+# RETO 2. Regresión lineal y modelos lineales generalizados
+# Script base para estudiantes
+
+# En RStudio, antes de ejecutar el script, puedes usar:
+# Session > Set Working Directory > To Source File Location
+# Así, la ruta ../data funcionará sin modificar rutas personales.
+
+# install.packages(c("data.table", "ggplot2", "modelsummary", "lmtest",
+#                    "estimatr", "marginaleffects", "margins"))
+install.packages("retrodesign")
+install.packages("ResourceSelection")
+install.packages("rcompanion")
+
+library(retrodesign)
+library(data.table)
+library(ggplot2)
+library(modelsummary)
+library(lmtest)
+library(estimatr)
+library(marginaleffects)
+library(margins)
+library(ResourceSelection)
+library(rcompanion)
+library(vcd)
+
+
+data_path <- "../data"
+business_staff <- fread(file.path(data_path, "business_staff_cross_section_original_names.txt"))
+setnames(business_staff,
+         old=c("obs","EDU","inc","zufr","trip"),
+         new=c("wave","education","income","happiness","trip_abroad"))
+business_staff[,education:=factor(education,levels=c("low","middle","high"))]
+business_staff[,gender:=factor(gender)]
+
+str(business_staff)
+summary(business_staff)
+
+# BLOQUE 1. OLS -----------------------------------------------------------
+# TODO: construye modelos de forma progresiva.
+# Sugerencia: empieza por happiness ~ income y añade education y gender.
+
+#1.	Representa la relación entre income y happiness y estima un OLS bivariado. 
+#Interpreta el coeficiente de income, su intervalo de confianza y el R².
+
+model1 <- lm(happiness ~ income, data=business_staff) #Modelo 1
+
+summary(model1) #resultados
+
+plot_predictions(model1, condition = "income") +
+  theme_classic() #gráfico pendiente e intervalos
+
+summary(margins(model1)) #calculo intervalos opción 1
+
+confint(model1) #calculo intervalos opción 1
+
+
+#ejemplo 2500€ 
+
+predict(model1,newdata=data.frame(income=2500))
+
+
+#2.	Añade education y gender en modelos sucesivos. Compara los 
+#coeficientes y las medidas de ajuste y explica qué cambia al pasar 
+#de una especificación a otra.
+
+model2 <- lm(happiness ~ income + education, data=business_staff)
+summary(model2) #modelo añadiendo education
+
+
+model3 <- lm(happiness ~ income + education + gender, data=business_staff)
+summary(model3) #Modelo añadiendo también gender
+
+
+# BLOQUE 2. Diagnóstico ---------------------------------------------------
+# TODO: linealidad, residuos, normalidad y homoscedasticidad.
+# Puedes combinar gráficos con pruebas, pero evita interpretar una prueba de
+# forma mecánica sin mirar el patrón de los datos.
+
+
+#3.	Comprueba forma funcional/linealidad, normalidad aproximada de los 
+#residuos y homoscedasticidad. Si detectas algún problema, explica qué 
+#harías y por qué.
+
+#linealidad income (sólo con income, ya que education y gender no son numéricas)
+
+ggplot(business_staff,
+       aes(x = income, y= happiness))+
+  geom_point()+ #diagrama de puntos
+  geom_smooth(method = "lm")+ #línea tendencia
+  scale_y_continuous(breaks = seq(0,10,1))+
+  labs(title="Supuesto de linealidad", x="Ingresos", y="Felicidad")+ #etiquetas
+  theme_classic()
+
+#Normalidad de los residuos
+
+#Modelo 1
+
+qqnorm(residuals(model1)) #qqplot
+qqline(residuals(model1))
+
+Residuos_model1 <- data.frame(model1$residuals) #histograma
+str(Residuos_model1)
+ggplot(Residuos_model1, aes(x = model1.residuals)) +
+  geom_histogram(color = "darkblue", fill = "blue") +
+  theme_classic() +
+  labs(title="Histograma residuos Modelo 1",y = "Frecuencia", x="Residuos")
+
+
+shapiro.test(residuals(model1)) #contraste normalidad
+
+
+#Modelo 2
+
+qqnorm(residuals(model2)) #qqplot
+qqline(residuals(model2))
+
+Residuos_model2 <- data.frame(model2$residuals) #histograma
+str(Residuos_model2)
+ggplot(Residuos_model2, aes(x = model2.residuals)) +
+  geom_histogram(color = "darkorange", fill = "orange") +
+  theme_classic() +
+  labs(title="Histograma residuos Modelo 2",y = "Frecuencia", x="Residuos")
+
+
+shapiro.test(residuals(model2)) #contraste normalidad
+
+
+#Modelo 3
+
+qqnorm(residuals(model3)) #qqplot
+qqline(residuals(model3))
+
+Residuos_model3 <- data.frame(model3$residuals) #histograma
+str(Residuos_model3)
+ggplot(Residuos_model3, aes(x = model3.residuals)) +
+  geom_histogram(color = "darkgreen", fill = "green") +
+  theme_classic() +
+  labs(title="Histograma residuos Modelo 3",y = "Frecuencia", x="Residuos")
+
+
+shapiro.test(residuals(model3)) #contraste normalidad
+
+
+#No se cumple el supuesto de normalidad, conviene transformar la variable 
+#de respuesta (VD). Transformaciones con base logarítmica. Buscar la 
+#mejor transformación de acuerdo a este caso. 
+
+
+#Homocedasticidad: Que los residuos permanezcan constantes a lo largo de 
+#todos los valores posibles  en las variables del model.
+
+#modelo 1
+bptest(model1) #Se cumple el supuesto
+
+ggplot(business_staff, aes(x = fitted(model1), y = resid(model1))) +
+  geom_point() +
+  geom_smooth(method="lm",formula = 'y ~ x',color="blue") +
+  theme_classic() +
+  labs(title="Homocedasticidad Modelo 1", x = "Valores ajustados", y = "Residuos")
+
+#modelo 2
+bptest(model2) #Se cumple el supuesto
+
+ggplot(business_staff, aes(x = fitted(model2), y = resid(model2))) +
+  geom_point() +
+  geom_smooth(method="lm",formula = 'y ~ x',color="orange") +
+  theme_classic() +
+  labs(title="Homocedasticidad Modelo 2", x = "Valores ajustados", y = "Residuos")
+
+
+#modelo 3
+bptest(model3) #Se cumple el supuesto
+
+ggplot(business_staff, aes(x = fitted(model3), y = resid(model3))) +
+  geom_point() +
+  geom_smooth(method="lm",formula = 'y ~ x',color="darkgreen") +
+  theme_classic() +
+  labs(title="Homocedasticidad Modelo 3", x = "Valores ajustados", y = "Residuos")
+
+#REF_ https://rpubs.com/luis_fernandez_bernal/heterocedasticidad_breusch_pagan 
+
+
+
+
+#La regresión no es BLUE (Best linear unbiased estimator), porque no se cumple el
+#supuesto de homocedasticidad.
+
+
+
+# BLOQUE 3. Interacción ---------------------------------------------------
+# TODO: evalúa si la relación income-happiness cambia según education.
+
+#4.	Estima una especificación con income * education. Presenta las 
+#predicciones por education y explica qué cambia cuando el efecto de income 
+#depende del nivel educativo.
+
+
+model4 <- lm(happiness ~ income*education, data=business_staff) #Modelo 1
+
+summary(model4) #resultados
+
+#predicción
+plot_predictions(model4, condition = c("income","education")) +
+  theme_classic()+
+  labs(title = "Prediction plot Modelo 4")
+
+
+
+
+
+
+# BLOQUE 4. Regresión logística ------------------------------------------
+# TODO: modela trip_abroad como resultado binario.
+# Comunica el resultado con probabilidades predichas o efectos marginales.
+
+#5.	Ajusta una regresión logística para trip_abroad. Empieza con income y 
+#añade de forma progresiva education, gender y happiness.
+
+install.packages("ResourceSelection") #test Hosmer - Lemesaw
+library(ResourceSelection)
+
+install.packages("rcompanion") #Test Nagelkerke
+library(rcompanion)
+
+
+glm_model1 <- glm(trip_abroad ~ income, data = business_staff, family=binomial(link="logit"))
+summary(glm_model1)
+nagelkerke(glm_model1)
+hoslem.test(business_staff$trip_abroad, fitted(glm_model1))
+
+
+glm_model2 <- glm(trip_abroad ~ income + education, data = business_staff, family=binomial(link="logit"))
+summary(glm_model2)
+nagelkerke(glm_model2)
+hoslem.test(business_staff$trip_abroad, fitted(glm_model2))
+
+glm_model3 <- glm(trip_abroad ~ income + education + gender, data = business_staff, family=binomial(link="logit"))
+summary(glm_model3)
+nagelkerke(glm_model3)
+hoslem.test(business_staff$trip_abroad, fitted(glm_model3))
+
+glm_model4 <- glm(trip_abroad ~ income + education + gender + happiness, data = business_staff, family=binomial(link="logit"))
+summary(glm_model4)
+nagelkerke(glm_model4)
+hoslem.test(business_staff$trip_abroad, fitted(glm_model4))
+
+
+
+
+
+
+#REF: https://rpubs.com/VINDELL2981/REGRESION_LOGISTICA
+
+
+
+#6.	Presenta el modelo logístico con al menos un gráfico de predicted 
+#probabilities y una tabla de average marginal effects. No interpretes 
+#el odds ratio como un cambio porcentual directo en la probabilidad.
+
+install.packages("vcd")
+library(vcd)
+
+#Prediccion de probabilidad con educación e income
+plot_predictions(glm_model4, condition = c("income","education")) +
+  theme_classic() +
+  scale_color_brewer(palette = "Dark2") +
+  labs(title="Gráfico de prediccion",x="Ingresos",
+       y="Probabilidad viaje al extranjero")
+
+
+#Prediccion de probabilidad con educación e income
+plot_predictions(glm_model4, condition = c("income","gender")) +
+  theme_classic() +
+  scale_color_brewer(palette = "Dark2") +
+  labs(title="Gráfico de prediccion",x="Ingresos",
+       y="Probabilidad viaje al extranjero")
+
+
+#AME marginales
+summary(margins(glm_model4))
+
+#7.	Elige dos especificaciones y compáralas. Para los resultados principales, 
+#separa tres cuestiones: cuánto cambia el resultado, con qué precisión 
+#se estima y qué dice realmente el p-value.
+
+#Elijo comparar el 1 y el 2.
+summary(glm_model1)
+summary(glm_model2)
+
+#a) Magnitud: mediante el gráfico se observa que al incorporar la variable 
+#education la relación de income con la probabilidad de viajar varía sustancialmente. 
+#además, el exp de income cambia mucho de un modelo a otro, lo que implica 
+#cómo las variables están relacionadas en una regresión logística, y lo arriesgado de interpretar un odds.
+
+
+#Prediccion de probabilidad con educación e income
+plot_predictions(glm_model2, condition = c("income","education")) +
+  theme_classic() +
+  scale_color_brewer(palette = "Dark2") +
+  labs(title="Gráfico de prediccion",x="Ingresos",
+       y="Probabilidad viaje al extranjero")
+
+
+
+
+#b) Precisión
+#matriz de confusión y gráfico (modelo 1)
+predicciones1 <- ifelse(test = glm_model1$fitted.values > 0.5, 1, 0)
+matriz_confusion1 <- table(glm_model1$model$trip_abroad, predicciones1,
+                           dnn = c("observaciones", "predicciones"))
+matriz_confusion1
+
+mosaic(matriz_confusion1, shade = T, colorize = T,
+       gp = gpar(fill = matrix(c("green3", "red2", "red2", "green3"), 2, 2)))
+
+#matriz de confusión y gráfico (modelo 2)
+predicciones2 <- ifelse(test = glm_model2$fitted.values > 0.5, 1, 0)
+matriz_confusion2 <- table(glm_model2$model$trip_abroad, predicciones2,
+                           dnn = c("observaciones", "predicciones"))
+matriz_confusion2
+
+mosaic(matriz_confusion2, shade = T, colorize = T,
+       gp = gpar(fill = matrix(c("green3", "red2", "red2", "green3"), 2, 2)))
+
+
+
+#Comparando las variaciones de SE de income (crece al incorporar la variable EDU), 
+#y el hecho de que comete más errores de clasificación (matrix conf - echar cuentas-), se observa que la precisión de income empeora
+
+#REF: https://rpubs.com/joaquin_ar/229736 
+
+#c) p-value. Leer el texto pvalue
+
+
+
+#En ambos casos el P-value muestra que el contraste rechaza la h0 (p<.01) Esto es, que, en un grado de certeza similar en cada modelo, la variable income es relevante para explicar la variable felicidad. 
+#Sin embargo, dos consideraciones siguiendo el texto de Greenland et al. No por tener una mayor certeza implica que la variable tenga más efecto. Este es un error muy común. 
+#Siguiente consideración: conviene estudiar los tamaños de efecto, o los estimadores en este caso, para llegar a conclusiones sobre la relación entre variables. 
+#En este caso, el p value muestra la misma certeza, como se comentaba, pero el estimador, como se ha observado, varía sustancialmente. 
+#Por ello, el autor propone interpretar el p-value como un dato más entre el resto de información que ofrece cualquier test, ya que es el único modo de tener una información completa.
+
+#8.	Selecciona una estimación con una señal débil o bastante incertidumbre 
+# y comenta qué significarían, en ese caso, los errores Type S y Type M. 
+# Añade una breve discusión sobre error de medida en una variable del análisis.
+
+####Hacer la lectura para responder. Señal débil hace referencia a una 
+#proporción de error alta sobre el AME.
+
+
+retrodesign(0.0634, 0.0257, alpha = 0.05, df = Inf, n.sims = 10000)
+
+#Suponemos que tiene una baja señal el factor gendermale, ya que el AME es 0.0634 y el error proporcionalmente muy alto respecto al AME SE=.0257. Sin embargo la variable es significativa. 
+#Al seguir la lectura de XXXX sobre errores typo S y Typo M, aplicamos la simulación que propone el paquete retrodesign. 
+#Esta simulación, introduciendo como tamaño de efecto el valor AME, ofrece un error type-S muy bajo, lo que indicaría que la probabilidad de que el valor verdadero tenga
+#un signo diferente al estimado es muy baja. Sin embargo, el valor type-M es relevante: el tamaño de efecto estimado estaría sobreestimando en un 20,61% al tamaño de efecto absoluto o real.
+
+#En conclusión, para estudiar los tamaños de efecto de los estimadores, también hay que tener en cuenta los intervalos de confianza, el error, y con ello medidas adicionales como la magnitud type-S y type-M.
+
+# BLOQUE 5. Informe R Markdown -------------------------------------------
+# Incluye una tabla de modelos, al menos un diagnóstico útil y un gráfico de
+# predicciones. Explica el tamaño y la incertidumbre de los resultados.
